@@ -23,6 +23,8 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   signup: (email: string, password: string, fullName: string, phone: string, role?: UserRole) => Promise<{ success: boolean; error?: string }>;
+  createUser: (email: string, password: string, fullName: string, phone: string, role: UserRole) => Promise<{ success: boolean; error?: string }>;
+  fetchAllUsers: () => Promise<AuthUser[]>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -33,6 +35,8 @@ const AuthContext = createContext<AuthContextType>({
   login: async () => ({ success: false }),
   logout: () => {},
   signup: async () => ({ success: false }),
+  createUser: async () => ({ success: false }),
+  fetchAllUsers: async () => [],
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -249,6 +253,90 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [persistUser]);
 
+  /**
+   * createUser: Super Admin creates a new user account directly in Supabase.
+   * The created user can sign in immediately with the provided credentials.
+   */
+  const createUser = useCallback(async (
+    email: string,
+    password: string,
+    fullName: string,
+    phone: string,
+    role: UserRole
+  ): Promise<{ success: boolean; error?: string }> => {
+    // Guard: only super_admin can create users
+    if (!user || user.role !== "super_admin") {
+      return { success: false, error: "Only super admins can create user accounts." };
+    }
+
+    const trimmedEmail = email.trim().toLowerCase();
+
+    try {
+      // Check if email already exists
+      const { data: existing } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("email", trimmedEmail)
+        .maybeSingle();
+
+      if (existing) {
+        return { success: false, error: "An account with this email already exists." };
+      }
+
+      // Insert new profile
+      const { error } = await supabase
+        .from("profiles")
+        .insert({
+          full_name: fullName,
+          email: trimmedEmail,
+          phone: phone || null,
+          role,
+          password_hash: password,
+          loyalty_points: 0,
+          status: "member",
+        });
+
+      if (error) {
+        console.error("Supabase insert error:", error.message);
+        return { success: false, error: `Database error: ${error.message}` };
+      }
+
+      return { success: true };
+    } catch (err) {
+      console.error("Create user error:", err);
+      return { success: false, error: "Failed to create user. Check your connection and try again." };
+    }
+  }, [user]);
+
+  /**
+   * fetchAllUsers: Retrieves all user profiles from Supabase.
+   * Only returns data if the caller is a super_admin.
+   */
+  const fetchAllUsers = useCallback(async (): Promise<AuthUser[]> => {
+    if (!user || user.role !== "super_admin") return [];
+
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name, email, avatar_url, role, loyalty_points, status")
+        .order("created_at", { ascending: false });
+
+      if (error || !data) return [];
+
+      return data.map((p) => ({
+        id: p.id,
+        fullName: p.full_name,
+        email: p.email,
+        avatarUrl: p.avatar_url || "",
+        role: p.role as UserRole,
+        loyaltyPoints: p.loyalty_points || 0,
+        status: (p.status || "member") as "member" | "insider" | "vip",
+      }));
+    } catch {
+      return [];
+    }
+  }, [user]);
+
   const logout = useCallback(() => {
     persistUser(null);
     if (typeof window !== "undefined") {
@@ -270,6 +358,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         logout,
         signup,
+        createUser,
+        fetchAllUsers,
       }}
     >
       {children}
