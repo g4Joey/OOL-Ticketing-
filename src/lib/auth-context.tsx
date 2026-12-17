@@ -1,370 +1,183 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { supabase } from "@/lib/supabase/client";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { isAdminRole, isStaffRole, isSuperAdminRole } from "@/lib/domain/roles";
+import { mapProfileRow, PROFILE_SELECT, type ProfileRow } from "@/lib/data/profile";
+import type { AuthUser } from "@/lib/types";
 
-export type UserRole = "attendee" | "organizer" | "admin" | "super_admin";
+type Result = { ok: true; message?: string } | { ok: false; error: string };
 
-export interface AuthUser {
-  id: string;
-  fullName: string;
+export interface SignUpInput {
   email: string;
-  avatarUrl: string;
-  role: UserRole;
-  loyaltyPoints: number;
-  status: "member" | "insider" | "vip";
+  password: string;
+  fullName: string;
+  phone: string;
+  accountType: "attendee" | "organizer";
+  orgName?: string;
 }
 
-interface AuthContextType {
+interface AuthContextValue {
   user: AuthUser | null;
+  /** True while the browser re-validates the session after hydration. */
+  loading: boolean;
+  /** No Supabase configured: accounts are disabled. */
+  isDemo: boolean;
   isAuthenticated: boolean;
+  isStaff: boolean;
   isAdmin: boolean;
   isSuperAdmin: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
-  signup: (email: string, password: string, fullName: string, phone: string, role?: UserRole) => Promise<{ success: boolean; error?: string }>;
-  createUser: (email: string, password: string, fullName: string, phone: string, role: UserRole) => Promise<{ success: boolean; error?: string }>;
-  fetchAllUsers: () => Promise<AuthUser[]>;
+  signIn: (email: string, password: string) => Promise<Result>;
+  signUp: (input: SignUpInput) => Promise<Result>;
+  signOut: () => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<Result>;
+  updatePassword: (password: string) => Promise<Result>;
+  refreshProfile: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextType>({
-  user: null,
-  isAuthenticated: false,
-  isAdmin: false,
-  isSuperAdmin: false,
-  login: async () => ({ success: false }),
-  logout: () => {},
-  signup: async () => ({ success: false }),
-  createUser: async () => ({ success: false }),
-  fetchAllUsers: async () => [],
-});
+const AuthContext = createContext<AuthContextValue | null>(null);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<AuthUser | null>(null);
+const DEMO_ERROR = "Accounts are unavailable in demo mode.";
 
-  // Hydrate session from localStorage on mount
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("vibepass_user");
-      if (saved) {
-        try {
-          setUser(JSON.parse(saved));
-        } catch {
-          localStorage.removeItem("vibepass_user");
-        }
-      }
-    }
-  }, []);
+/** Map Supabase auth errors to friendly copy without leaking account existence. */
+function friendlyAuthError(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes("invalid login") || m.includes("invalid credentials")) return "Email or password is incorrect.";
+  if (m.includes("email not confirmed")) return "Please confirm your email first — check your inbox for the link.";
+  if (m.includes("rate limit") || m.includes("too many")) return "Too many attempts. Please wait a minute and try again.";
+  if (m.includes("pwned") || m.includes("weak")) return "That password is too easy to guess. Please choose another.";
+  return "Something went wrong. Please try again.";
+}
 
-  const persistUser = useCallback((u: AuthUser | null) => {
-    setUser(u);
-    if (typeof window !== "undefined") {
-      if (u) {
-        localStorage.setItem("vibepass_user", JSON.stringify(u));
-      } else {
-        localStorage.removeItem("vibepass_user");
-      }
-    }
-  }, []);
+export function AuthProvider({ initialUser, children }: { initialUser: AuthUser | null; children: ReactNode }) {
+  const supabase = getSupabaseBrowser();
+  const [user, setUser] = useState<AuthUser | null>(initialUser);
+  const [loading, setLoading] = useState(Boolean(supabase));
 
-  /**
-   * Login: Validates credentials against Supabase profiles table.
-   * Rejects if no matching email+password found.
-   */
-  const login = useCallback(async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
-    const trimmedEmail = email.trim().toLowerCase();
-
-    // 1. Check Supabase profiles table for the user
-    try {
-      const { data: profile, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("email", trimmedEmail)
-        .maybeSingle();
-
-      if (error) {
-        console.warn("Supabase profile lookup error:", error.message);
-      }
-
-      if (!profile) {
-        // Also check local registry as fallback (for offline/demo)
-        if (typeof window !== "undefined") {
-          const registry = JSON.parse(localStorage.getItem("vibepass_user_registry") || "{}");
-          const local = registry[trimmedEmail];
-          if (local && local.password === password) {
-            const authUser: AuthUser = {
-              id: local.id || `local-${Date.now()}`,
-              fullName: local.fullName || trimmedEmail.split("@")[0],
-              email: trimmedEmail,
-              avatarUrl: "",
-              role: (local.role as UserRole) || "attendee",
-              loyaltyPoints: 0,
-              status: "member",
-            };
-            persistUser(authUser);
-            return { success: true };
-          }
-        }
-        return { success: false, error: "No account found with this email. Please create an account first." };
-      }
-
-      // 2. Verify password — stored as hashed in a real system.
-      // For now we check the password field we store on signup.
-      // In production, use Supabase Auth signInWithPassword.
-      if (profile.password_hash && profile.password_hash !== password) {
-        return { success: false, error: "Incorrect password. Please try again." };
-      }
-
-      // 3. Build AuthUser from DB profile
-      const authUser: AuthUser = {
-        id: profile.id,
-        fullName: profile.full_name,
-        email: profile.email,
-        avatarUrl: profile.avatar_url || "",
-        role: (profile.role as UserRole) || "attendee",
-        loyaltyPoints: profile.loyalty_points || 0,
-        status: profile.status || "member",
-      };
-
-      persistUser(authUser);
-      return { success: true };
-    } catch (err) {
-      console.error("Login error:", err);
-
-      // Fallback: check local registry
-      if (typeof window !== "undefined") {
-        const registry = JSON.parse(localStorage.getItem("vibepass_user_registry") || "{}");
-        const local = registry[trimmedEmail];
-        if (local && local.password === password) {
-          const authUser: AuthUser = {
-            id: local.id || `local-${Date.now()}`,
-            fullName: local.fullName || trimmedEmail.split("@")[0],
-            email: trimmedEmail,
-            avatarUrl: "",
-            role: (local.role as UserRole) || "attendee",
-            loyaltyPoints: 0,
-            status: "member",
-          };
-          persistUser(authUser);
-          return { success: true };
-        }
-      }
-
-      return { success: false, error: "Unable to connect. Please check your internet and try again." };
-    }
-  }, [persistUser]);
-
-  /**
-   * Signup: Creates a new profile in Supabase and local registry.
-   */
-  const signup = useCallback(async (
-    email: string,
-    password: string,
-    fullName: string,
-    phone: string,
-    role: UserRole = "attendee"
-  ): Promise<{ success: boolean; error?: string }> => {
-    const trimmedEmail = email.trim().toLowerCase();
-
-    try {
-      // Check if email already exists
-      const { data: existing } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("email", trimmedEmail)
-        .maybeSingle();
-
-      if (existing) {
-        return { success: false, error: "An account with this email already exists. Please sign in instead." };
-      }
-
-      // Insert new profile into Supabase
-      const { data: newProfile, error } = await supabase
-        .from("profiles")
-        .insert({
-          full_name: fullName,
-          email: trimmedEmail,
-          phone: phone,
-          role: role === "super_admin" ? "admin" : role, // DB stores admin, app distinguishes super_admin
-          password_hash: password, // In production, hash this server-side
-          loyalty_points: 0,
-          status: "member",
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.warn("Supabase insert error:", error.message);
-        // If DB insert fails, still save locally for offline use
-      }
-
-      const userId = newProfile?.id || `local-${Date.now()}`;
-
-      // Save to local registry as backup
-      if (typeof window !== "undefined") {
-        const registry = JSON.parse(localStorage.getItem("vibepass_user_registry") || "{}");
-        registry[trimmedEmail] = {
-          id: userId,
-          role,
-          fullName,
-          phone,
-          password,
-        };
-        localStorage.setItem("vibepass_user_registry", JSON.stringify(registry));
-        localStorage.setItem("vibepass_recent_email", trimmedEmail);
-      }
-
-      // Auto-login after signup
-      const authUser: AuthUser = {
-        id: userId,
-        fullName,
-        email: trimmedEmail,
-        avatarUrl: "",
-        role,
-        loyaltyPoints: 0,
-        status: "member",
-      };
-
-      persistUser(authUser);
-      return { success: true };
-    } catch (err) {
-      console.error("Signup error:", err);
-
-      // Offline fallback — save locally
-      const userId = `local-${Date.now()}`;
-      if (typeof window !== "undefined") {
-        const registry = JSON.parse(localStorage.getItem("vibepass_user_registry") || "{}");
-        registry[trimmedEmail] = { id: userId, role, fullName, phone, password };
-        localStorage.setItem("vibepass_user_registry", JSON.stringify(registry));
-        localStorage.setItem("vibepass_recent_email", trimmedEmail);
-      }
-
-      const authUser: AuthUser = {
-        id: userId,
-        fullName,
-        email: trimmedEmail,
-        avatarUrl: "",
-        role,
-        loyaltyPoints: 0,
-        status: "member",
-      };
-      persistUser(authUser);
-      return { success: true };
-    }
-  }, [persistUser]);
-
-  /**
-   * createUser: Super Admin creates a new user account directly in Supabase.
-   * The created user can sign in immediately with the provided credentials.
-   */
-  const createUser = useCallback(async (
-    email: string,
-    password: string,
-    fullName: string,
-    phone: string,
-    role: UserRole
-  ): Promise<{ success: boolean; error?: string }> => {
-    // Guard: only super_admin can create users
-    if (!user || user.role !== "super_admin") {
-      return { success: false, error: "Only super admins can create user accounts." };
-    }
-
-    const trimmedEmail = email.trim().toLowerCase();
-
-    try {
-      // Check if email already exists
-      const { data: existing } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("email", trimmedEmail)
-        .maybeSingle();
-
-      if (existing) {
-        return { success: false, error: "An account with this email already exists." };
-      }
-
-      // Insert new profile
-      const { error } = await supabase
-        .from("profiles")
-        .insert({
-          full_name: fullName,
-          email: trimmedEmail,
-          phone: phone || null,
-          role,
-          password_hash: password,
-          loyalty_points: 0,
-          status: "member",
-        });
-
-      if (error) {
-        console.error("Supabase insert error:", error.message);
-        return { success: false, error: `Database error: ${error.message}` };
-      }
-
-      return { success: true };
-    } catch (err) {
-      console.error("Create user error:", err);
-      return { success: false, error: "Failed to create user. Check your connection and try again." };
-    }
-  }, [user]);
-
-  /**
-   * fetchAllUsers: Retrieves all user profiles from Supabase.
-   * Only returns data if the caller is a super_admin.
-   */
-  const fetchAllUsers = useCallback(async (): Promise<AuthUser[]> => {
-    if (!user || user.role !== "super_admin") return [];
-
-    try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, full_name, email, avatar_url, role, loyalty_points, status")
-        .order("created_at", { ascending: false });
-
-      if (error || !data) return [];
-
-      return data.map((p) => ({
-        id: p.id,
-        fullName: p.full_name,
-        email: p.email,
-        avatarUrl: p.avatar_url || "",
-        role: p.role as UserRole,
-        loyaltyPoints: p.loyalty_points || 0,
-        status: (p.status || "member") as "member" | "insider" | "vip",
-      }));
-    } catch {
-      return [];
-    }
-  }, [user]);
-
-  const logout = useCallback(() => {
-    persistUser(null);
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("vibepass_user");
-      localStorage.removeItem("vibepass_recent_email");
-    }
-  }, [persistUser]);
-
-  const isAdmin = user?.role === "admin" || user?.role === "organizer" || user?.role === "super_admin";
-  const isSuperAdmin = user?.role === "super_admin";
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated: !!user,
-        isAdmin,
-        isSuperAdmin,
-        login,
-        logout,
-        signup,
-        createUser,
-        fetchAllUsers,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const loadProfile = useCallback(
+    async (id: string, email: string) => {
+      if (!supabase) return;
+      const { data } = await supabase.from("profiles").select(PROFILE_SELECT).eq("id", id).maybeSingle();
+      if (data) setUser(mapProfileRow(data as ProfileRow, email));
+    },
+    [supabase]
   );
-};
 
-export const useAuth = () => useContext(AuthContext);
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      if (!data.user) setUser(null);
+      else void loadProfile(data.user.id, data.user.email ?? "");
+      setLoading(false);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) setUser(null);
+      else if (event === "SIGNED_IN" || event === "USER_UPDATED") void loadProfile(session.user.id, session.user.email ?? "");
+    });
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [supabase, loadProfile]);
+
+  const signIn = useCallback<AuthContextValue["signIn"]>(
+    async (email, password) => {
+      if (!supabase) return { ok: false, error: DEMO_ERROR };
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return { ok: false, error: friendlyAuthError(error.message) };
+      await loadProfile(data.user.id, data.user.email ?? "");
+      return { ok: true };
+    },
+    [supabase, loadProfile]
+  );
+
+  const signUp = useCallback<AuthContextValue["signUp"]>(
+    async (input) => {
+      if (!supabase) return { ok: false, error: DEMO_ERROR };
+      const { data, error } = await supabase.auth.signUp({
+        email: input.email,
+        password: input.password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/`,
+          // The DB trigger only honours attendee/organizer — never a privileged role.
+          data: {
+            full_name: input.fullName,
+            phone: input.phone,
+            account_type: input.accountType,
+            org_name: input.orgName ?? "",
+          },
+        },
+      });
+      if (error) return { ok: false, error: friendlyAuthError(error.message) };
+      if (!data.session) {
+        return { ok: true, message: "Check your inbox to confirm your email, then sign in." };
+      }
+      await loadProfile(data.session.user.id, data.session.user.email ?? "");
+      return { ok: true };
+    },
+    [supabase, loadProfile]
+  );
+
+  const signOut = useCallback(async () => {
+    setUser(null);
+    if (supabase) await supabase.auth.signOut();
+  }, [supabase]);
+
+  const requestPasswordReset = useCallback<AuthContextValue["requestPasswordReset"]>(
+    async (email) => {
+      if (!supabase) return { ok: false, error: DEMO_ERROR };
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password`,
+      });
+      // Same response whether or not the account exists (no user enumeration).
+      if (error && !error.message.toLowerCase().includes("not found")) {
+        return { ok: false, error: friendlyAuthError(error.message) };
+      }
+      return { ok: true, message: "If an account exists for that email, a reset link is on its way." };
+    },
+    [supabase]
+  );
+
+  const updatePassword = useCallback<AuthContextValue["updatePassword"]>(
+    async (password) => {
+      if (!supabase) return { ok: false, error: DEMO_ERROR };
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) return { ok: false, error: friendlyAuthError(error.message) };
+      return { ok: true };
+    },
+    [supabase]
+  );
+
+  const refreshProfile = useCallback(async () => {
+    if (user) await loadProfile(user.id, user.email);
+  }, [user, loadProfile]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      loading,
+      isDemo: !supabase,
+      isAuthenticated: Boolean(user),
+      isStaff: isStaffRole(user?.role),
+      isAdmin: isAdminRole(user?.role),
+      isSuperAdmin: isSuperAdminRole(user?.role),
+      signIn,
+      signUp,
+      signOut,
+      requestPasswordReset,
+      updatePassword,
+      refreshProfile,
+    }),
+    [user, loading, supabase, signIn, signUp, signOut, requestPasswordReset, updatePassword, refreshProfile]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
+  return ctx;
+}

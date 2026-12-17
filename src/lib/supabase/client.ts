@@ -1,6 +1,18 @@
-import { createClient } from "@supabase/supabase-js";
+"use client";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://rlobdamkovasoaijiisk.supabase.co";
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "sb_publishable_78HPrr6lQ8N_Ta4Ww8Es0Q_rQYOnOd0";
+import { createBrowserClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isSupabaseConfigured, publicEnv } from "@/lib/env";
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+let browserClient: SupabaseClient | null = null;
+
+/**
+ * Browser Supabase client. Sessions live in cookies managed by @supabase/ssr
+ * (not localStorage JSON), so the server and proxy can authorise requests.
+ * Returns null in demo mode.
+ */
+export function getSupabaseBrowser(): SupabaseClient | null {
+  if (!isSupabaseConfigured) return null;
+  browserClient ??= createBrowserClient(publicEnv.supabaseUrl, publicEnv.supabaseAnonKey);
+  return browserClient;
+}
