@@ -1,3 +1,7 @@
+-- LEGACY BASELINE (pre-2026-12 production state). Kept verbatim so the
+-- hardening migration (0002) can be tested against what is actually deployed.
+-- DO NOT re-run this file on its own: it re-opens permissive RLS policies.
+-- Fresh installs: run 0001 then 0002 in order. Existing projects: run 0002 only.
 
 
 -- 1. PROFILES TABLE
