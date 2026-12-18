@@ -7,6 +7,7 @@ import { isSupabaseConfigured, publicEnv } from "@/lib/env";
 import { serverEnv } from "@/lib/env.server";
 import { mapProfileRow, PROFILE_SELECT, type ProfileRow } from "@/lib/data/profile";
 import type { AuthUser } from "@/lib/types";
+import { hasAuthCookie } from "./cookies";
 
 /** Request-scoped client acting as the signed-in user (RLS applies). */
 export async function getSupabaseServer(): Promise<SupabaseClient | null> {
@@ -38,19 +39,25 @@ export function getSupabaseAdmin(): SupabaseClient | null {
 }
 
 /**
- * Verified user + profile (getUser validates the JWT with Supabase Auth;
- * never trust getSession on the server). Cached per request.
+ * Verified user + profile, cached per request. getClaims verifies the JWT
+ * signature (locally against the project's JWKS when it uses asymmetric keys,
+ * otherwise via Supabase Auth); never trust getSession on the server.
+ * Anonymous visitors (no auth cookie) skip the network entirely.
  */
 export const getSessionUser = cache(async (): Promise<AuthUser | null> => {
   const supabase = await getSupabaseServer();
   if (!supabase) return null;
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return null;
-  const { data: profile } = await supabase.from("profiles").select(PROFILE_SELECT).eq("id", data.user.id).maybeSingle();
+  const cookieStore = await cookies();
+  if (!hasAuthCookie(cookieStore.getAll().map((c) => c.name))) return null;
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) return null;
+  const email = typeof claims.email === "string" ? claims.email : "";
+  const { data: profile } = await supabase.from("profiles").select(PROFILE_SELECT).eq("id", claims.sub).maybeSingle();
   return mapProfileRow(
     (profile as ProfileRow | null) ?? {
-      id: data.user.id,
-      email: data.user.email ?? "",
+      id: claims.sub,
+      email,
       full_name: null,
       phone: null,
       avatar_url: null,
@@ -59,6 +66,6 @@ export const getSessionUser = cache(async (): Promise<AuthUser | null> => {
       loyalty_points: 0,
       status: "member",
     },
-    data.user.email ?? ""
+    email
   );
 });

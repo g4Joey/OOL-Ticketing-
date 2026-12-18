@@ -6,8 +6,9 @@ import { isAdminRole, isStaffRole, isSuperAdminRole } from "@/lib/domain/roles";
 import { mapProfileRow, PROFILE_SELECT, type ProfileRow } from "@/lib/data/profile";
 import type { AuthUser } from "@/lib/types";
 import { clearOfflineData } from "@/lib/offline-tickets";
+import { publicEnv } from "@/lib/env";
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+type Result = { ok: true; message?: string; needsConfirmation?: boolean } | { ok: false; error: string; unconfirmed?: boolean };
 
 export interface SignUpInput {
   email: string;
@@ -30,6 +31,9 @@ interface AuthContextValue {
   isSuperAdmin: boolean;
   signIn: (email: string, password: string) => Promise<Result>;
   signUp: (input: SignUpInput) => Promise<Result>;
+  /** Confirm a new account with the code from the confirmation email (works inside the installed app). */
+  verifyEmailCode: (email: string, code: string) => Promise<Result>;
+  resendConfirmation: (email: string) => Promise<Result>;
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<Result>;
   updatePassword: (password: string) => Promise<Result>;
@@ -45,6 +49,7 @@ function friendlyAuthError(message: string): string {
   const m = message.toLowerCase();
   if (m.includes("invalid login") || m.includes("invalid credentials")) return "Email or password is incorrect.";
   if (m.includes("email not confirmed")) return "Please confirm your email first — check your inbox for the link.";
+  if (m.includes("expired") || (m.includes("invalid") && m.includes("token"))) return "That code is wrong or has expired. Check the latest email or send a new code.";
   if (m.includes("rate limit") || m.includes("too many")) return "Too many attempts. Please wait a minute and try again.";
   if (m.includes("pwned") || m.includes("weak")) return "That password is too easy to guess. Please choose another.";
   return "Something went wrong. Please try again.";
@@ -90,7 +95,10 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
     async (email, password) => {
       if (!supabase) return { ok: false, error: DEMO_ERROR };
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { ok: false, error: friendlyAuthError(error.message) };
+      if (error) {
+        const unconfirmed = error.message.toLowerCase().includes("email not confirmed");
+        return { ok: false, error: friendlyAuthError(error.message), unconfirmed };
+      }
       await loadProfile(data.user.id, data.user.email ?? "");
       return { ok: true };
     },
@@ -104,7 +112,8 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
         email: input.email,
         password: input.password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/`,
+          // Always the canonical site: preview deployments sit behind Vercel's login wall.
+          emailRedirectTo: `${publicEnv.siteUrl || window.location.origin}/auth/callback?next=/`,
           // The DB trigger only honours attendee/organizer — never a privileged role.
           data: {
             full_name: input.fullName,
@@ -115,13 +124,36 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
         },
       });
       if (error) return { ok: false, error: friendlyAuthError(error.message) };
-      if (!data.session) {
-        return { ok: true, message: "Check your inbox to confirm your email, then sign in." };
-      }
+      if (!data.session) return { ok: true, needsConfirmation: true };
       await loadProfile(data.session.user.id, data.session.user.email ?? "");
       return { ok: true };
     },
     [supabase, loadProfile]
+  );
+
+  const verifyEmailCode = useCallback<AuthContextValue["verifyEmailCode"]>(
+    async (email, code) => {
+      if (!supabase) return { ok: false, error: DEMO_ERROR };
+      const { data, error } = await supabase.auth.verifyOtp({ email, token: code.replace(/\s+/g, ""), type: "email" });
+      if (error || !data.session) return { ok: false, error: friendlyAuthError(error?.message ?? "invalid token") };
+      await loadProfile(data.session.user.id, data.session.user.email ?? "");
+      return { ok: true };
+    },
+    [supabase, loadProfile]
+  );
+
+  const resendConfirmation = useCallback<AuthContextValue["resendConfirmation"]>(
+    async (email) => {
+      if (!supabase) return { ok: false, error: DEMO_ERROR };
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: `${publicEnv.siteUrl || window.location.origin}/auth/callback?next=/` },
+      });
+      if (error) return { ok: false, error: friendlyAuthError(error.message) };
+      return { ok: true, message: "We've sent a new email." };
+    },
+    [supabase]
   );
 
   const signOut = useCallback(async () => {
@@ -134,7 +166,7 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
     async (email) => {
       if (!supabase) return { ok: false, error: DEMO_ERROR };
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password`,
+        redirectTo: `${publicEnv.siteUrl || window.location.origin}/auth/callback?next=/auth/reset-password`,
       });
       // Same response whether or not the account exists (no user enumeration).
       if (error && !error.message.toLowerCase().includes("not found")) {
@@ -170,12 +202,14 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
       isSuperAdmin: isSuperAdminRole(user?.role),
       signIn,
       signUp,
+      verifyEmailCode,
+      resendConfirmation,
       signOut,
       requestPasswordReset,
       updatePassword,
       refreshProfile,
     }),
-    [user, loading, supabase, signIn, signUp, signOut, requestPasswordReset, updatePassword, refreshProfile]
+    [user, loading, supabase, signIn, signUp, verifyEmailCode, resendConfirmation, signOut, requestPasswordReset, updatePassword, refreshProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

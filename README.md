@@ -40,7 +40,10 @@ Never prefix secrets with `NEXT_PUBLIC_`. `src/lib/env.server.ts` imports `serve
    ```sql
    update public.profiles set role = 'super_admin' where email = 'you@example.com';
    ```
-5. **Configure Supabase Auth.** Set the Site URL to your domain and add `https://<domain>/auth/callback` to the redirect URLs.
+5. **Configure Supabase Auth.** Set the Site URL to your production domain (never a preview URL, which sits behind Vercel's login) and add `https://<domain>/auth/callback` to the redirect URLs.
+   - **Email templates.** Under Authentication → Emails, paste `supabase/templates/confirm-signup.html` into *Confirm signup* and `supabase/templates/reset-password.html` into *Reset password*. Their links use `token_hash`, so they work in whichever browser the mail app opens. The signup email also carries a code that people type into the installed iPhone app, which a link can never open.
+   - **Custom SMTP.** Supabase's built-in mailer only delivers to your own team's addresses, at a few emails an hour, and always signs as "Supabase Auth". Under Authentication → Emails → SMTP Settings, add a provider (Resend, Brevo, Postmark…) with sender name **VibePass**.
+   - **Cover image storage.** Run `supabase/migrations/0003_event_images.sql`, which creates the public `event-images` bucket.
 6. **Configure the Paystack webhook.** In the Paystack dashboard, set the webhook URL to `https://<domain>/api/webhooks/paystack`.
 7. **Set the environment variables** above in Vercel, then redeploy.
 

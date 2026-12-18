@@ -2,6 +2,7 @@
 
 import { useId, useState, type InputHTMLAttributes } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { useHydrated } from "@/hooks/useHydrated";
 import { inputClass, labelClass } from "@/lib/ui";
 
 interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
@@ -11,9 +12,12 @@ interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
 }
 
 /** Labelled input with inline error + hint wired via aria-describedby. */
-export function Field({ label, error, hint, type = "text", ...rest }: FieldProps) {
+export function Field({ label, error, hint, type = "text", className = "", ...rest }: FieldProps) {
   const id = useId();
   const [reveal, setReveal] = useState(false);
+  // The reveal button only works once React has hydrated; on a slow phone
+  // connection it would otherwise sit on screen ignoring taps.
+  const hydrated = useHydrated();
   const isPassword = type === "password";
   const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined;
   return (
@@ -27,10 +31,10 @@ export function Field({ label, error, hint, type = "text", ...rest }: FieldProps
           type={isPassword && reveal ? "text" : type}
           aria-invalid={!!error}
           aria-describedby={describedBy}
-          className={`${inputClass} ${isPassword ? "pr-14" : ""}`}
+          className={`${inputClass} ${isPassword ? "pr-14" : ""} ${className}`}
           {...rest}
         />
-        {isPassword && (
+        {isPassword && hydrated && (
           <button
             type="button"
             onClick={() => setReveal((v) => !v)}

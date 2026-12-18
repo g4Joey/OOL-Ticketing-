@@ -4,7 +4,7 @@
  * - Hashed build assets, icons, fonts: cache-first.
  * - Never caches API calls, auth, checkout, admin, or non-GET requests.
  */
-const VERSION = "v3";
+const VERSION = "v4";
 const STATIC_CACHE = `vp-static-${VERSION}`;
 const PAGE_CACHE = `vp-pages-${VERSION}`;
 const OFFLINE_URL = "/offline";

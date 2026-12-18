@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Confirm your email</title>
+</head>
+<body style="margin:0;padding:0;background:#f3f6f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#171d1b;">
+<div style="display:none;max-height:0;overflow:hidden;">Confirm your email to finish creating your VibePass account.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f5;">
+  <tr><td align="center" style="padding:32px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;">
+      <tr><td style="background:#006b57;background-image:linear-gradient(135deg,#00382e,#006b57 55%,#00806a);padding:28px 32px;">
+        <span style="font-size:22px;font-weight:800;color:#ffffff;letter-spacing:-0.3px;">VibePass</span>
+      </td></tr>
+      <tr><td style="padding:32px;">
+        <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;color:#171d1b;">Confirm your email</h1>
+        <p style="margin:0 0 24px;font-size:16px;line-height:1.5;color:#3f4945;">Welcome to VibePass! Tap the button to confirm your email address and finish setting up your account.</p>
+        <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:999px;background:#006b57;">
+          <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=email&amp;next=/" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px;">Confirm my email</a>
+        </td></tr></table>
+        <p style="margin:28px 0 8px;font-size:15px;line-height:1.5;color:#3f4945;">Using the VibePass app on your Home Screen? Enter this code there instead:</p>
+        <p style="margin:0 0 24px;font-size:30px;font-weight:800;letter-spacing:8px;color:#00382e;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
+        <p style="margin:0;font-size:13px;line-height:1.5;color:#6f7975;">If you didn't create a VibePass account, you can ignore this email.</p>
+      </td></tr>
+    </table>
+    <p style="margin:16px 0 0;font-size:12px;color:#6f7975;">VibePass · Event tickets in Ghana</p>
+  </td></tr>
+</table>
+</body>
+</html>

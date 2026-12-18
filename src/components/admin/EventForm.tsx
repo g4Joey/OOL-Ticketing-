@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { FormAlert } from "@/components/auth/Field";
+import { CoverImageField } from "./CoverImageField";
 import { buttonClass, cardClass, inputClass, labelClass } from "@/lib/ui";
 
 interface TierState {
@@ -187,7 +188,7 @@ export function EventForm({ event, isAdmin }: { event?: EventItem; isAdmin: bool
                   ))}
                 </select>
               </div>
-              {text("imageUrl", "Cover image URL (https)", { type: "url", inputMode: "url", placeholder: "https://…" })}
+              <CoverImageField value={v.imageUrl} onChange={(url) => set("imageUrl", url)} />
             </div>
           </fieldset>
 

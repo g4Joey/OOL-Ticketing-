@@ -9,6 +9,7 @@ import { ToastProvider } from "@/components/ui/Toast";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { InstallHint } from "@/components/pwa/InstallHint";
 import { IOS_SPLASH_DEVICES, splashMedia, splashName } from "@/lib/pwa/devices";
+import { iconFontHref } from "@/lib/icons";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
 const montserrat = Montserrat({ variable: "--font-montserrat", subsets: ["latin"], weight: ["600", "700", "800"], display: "swap" });
@@ -57,12 +58,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en-GH" className={`${inter.variable} ${montserrat.variable}`}>
       <head>
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        {/* Icon font: display=block avoids flashing raw ligature names ("arrow_back") before it loads. */}
-        {/* eslint-disable-next-line @next/next/no-page-custom-font, @next/next/google-font-display */}
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0..1,0&display=block"
-        />
+        {/* Icon font, subset to the glyphs we use (~13 KB). display=block avoids flashing raw ligature names. */}
+        <link rel="stylesheet" href={iconFontHref()} />
       </head>
       <body className="min-h-dvh bg-background font-sans text-[0.9375rem] leading-normal text-on-surface">
         <AuthProvider initialUser={user}>

@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth-context";
 import { loginSchema } from "@/lib/domain/validation";
 import { buttonClass } from "@/lib/ui";
 import { Field, FormAlert } from "./Field";
+import { VerifyEmailStep } from "./VerifyEmailStep";
 
 export function LoginForm({ redirectTo, linkError }: { redirectTo: string; linkError: boolean }) {
   const router = useRouter();
@@ -16,6 +17,7 @@ export function LoginForm({ redirectTo, linkError }: { redirectTo: string; linkE
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(linkError ? "That link is invalid or has expired. Please request a new one." : null);
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,14 +32,23 @@ export function LoginForm({ redirectTo, linkError }: { redirectTo: string; linkE
     setBusy(true);
     const res = await signIn(parsed.data.email, parsed.data.password);
     if (!res.ok) {
-      setFormError(res.error);
       setBusy(false);
+      if (res.unconfirmed) {
+        setFormError(null);
+        setUnconfirmed(parsed.data.email);
+        return;
+      }
+      setFormError(res.error);
       return;
     }
     // Full refresh of server components so guards and headers see the new session.
     router.replace(redirectTo);
     router.refresh();
   };
+
+  if (unconfirmed) {
+    return <VerifyEmailStep email={unconfirmed} redirectTo={redirectTo} onStartOver={() => setUnconfirmed(null)} resendNow />;
+  }
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">

@@ -19,7 +19,7 @@ export type CheckoutSummary =
   | { kind: "resale"; listingId: string; eventTitle: string; eventDate: string; venue: string; imageUrl?: string; lines: Line[] };
 
 const METHODS = [
-  { icon: "smartphone", label: "Mobile Money", detail: "MTN MoMo, Telecel Cash, AT Money" },
+  { icon: "mobile", label: "Mobile Money", detail: "MTN MoMo, Telecel Cash, AT Money" },
   { icon: "credit_card", label: "Card", detail: "Visa, Mastercard, Verve" },
   { icon: "account_balance", label: "Bank & USSD", detail: "Pay from your bank app or *dial code" },
 ];

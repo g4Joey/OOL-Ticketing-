@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { buildCsp, generateNonce } from "@/lib/security/csp";
+import { hasAuthCookie } from "@/lib/supabase/cookies";
 import { isUserRole, requiredAccessFor, satisfiesAccess, type UserRole } from "@/lib/domain/roles";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
@@ -35,6 +36,11 @@ export async function proxy(request: NextRequest) {
     return withSecurityHeaders(NextResponse.redirect(new URL("/?demo=1", request.url)));
   }
 
+  const signedIn = hasAuthCookie(request.cookies.getAll().map((c) => c.name));
+  // Anonymous visitor on a public page: nothing to refresh or verify, so skip
+  // the round trip to Supabase Auth entirely (most traffic).
+  if (access === "public" && !signedIn) return withSecurityHeaders(response);
+
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -47,9 +53,10 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  // Validates the JWT with Supabase Auth and refreshes it if needed.
-  const { data } = await supabase.auth.getUser();
-  const user = data.user;
+  // Refreshes an expiring session, then verifies the JWT signature (locally
+  // via JWKS for asymmetric keys, otherwise with Supabase Auth).
+  const { data } = signedIn ? await supabase.auth.getClaims() : { data: null };
+  const user = data?.claims?.sub ? { id: data.claims.sub } : null;
 
   if (access === "public") return withSecurityHeaders(response);
 

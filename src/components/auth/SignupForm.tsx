@@ -8,6 +8,7 @@ import { signupSchema } from "@/lib/domain/validation";
 import { Icon } from "@/components/ui/Icon";
 import { buttonClass } from "@/lib/ui";
 import { Field, FormAlert } from "./Field";
+import { VerifyEmailStep } from "./VerifyEmailStep";
 
 type Values = { fullName: string; email: string; phone: string; password: string; confirmPassword: string; orgName: string };
 type Errors = Partial<Record<keyof Values, string>>;
@@ -24,7 +25,7 @@ export function SignupForm({ redirectTo, initialType }: { redirectTo: string; in
   const [v, setV] = useState<Values>({ fullName: "", email: "", phone: "", password: "", confirmPassword: "", orgName: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const set = (k: keyof Values) => (e: React.ChangeEvent<HTMLInputElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
@@ -48,26 +49,16 @@ export function SignupForm({ redirectTo, initialType }: { redirectTo: string; in
       setFormError(res.error);
       return;
     }
-    if (res.message) {
-      setDone(res.message);
+    if (res.needsConfirmation) {
+      setVerifyEmail(d.email);
       return;
     }
     router.replace(redirectTo);
     router.refresh();
   };
 
-  if (done) {
-    return (
-      <div className="space-y-4 text-center">
-        <span className="mx-auto grid size-16 place-items-center rounded-full bg-primary-container text-on-primary-fixed" aria-hidden="true">
-          <Icon name="mark_email_read" size={32} />
-        </span>
-        <FormAlert tone="success">{done}</FormAlert>
-        <Link href="/auth/login" className={buttonClass("secondary", "lg", "w-full")}>
-          Back to sign in
-        </Link>
-      </div>
-    );
+  if (verifyEmail) {
+    return <VerifyEmailStep email={verifyEmail} redirectTo={redirectTo} onStartOver={() => setVerifyEmail(null)} />;
   }
 
   return (

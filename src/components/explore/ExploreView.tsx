@@ -76,7 +76,7 @@ export function ExploreView({ events, notice }: { events: EventItem[]; notice: "
           </form>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-white/90">
             <li className="flex items-center gap-1.5">
-              <Icon name="smartphone" size={18} /> MoMo & card
+              <Icon name="mobile" size={18} /> MoMo & card
             </li>
             <li className="flex items-center gap-1.5">
               <Icon name="qr_code_2" size={18} /> Tickets work offline
