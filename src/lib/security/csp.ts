@@ -17,7 +17,7 @@ function originOf(url: string): string | null {
   }
 }
 
-export function buildCsp(opts: { nonce: string; supabaseUrl: string; isDev: boolean }): string {
+export function buildCsp(opts: { nonce: string; supabaseUrl: string; isDev: boolean; isLocalHttp?: boolean }): string {
   const supabase = originOf(opts.supabaseUrl);
   const connect = ["'self'"];
   if (supabase) connect.push(supabase, supabase.replace(/^http/, "ws"));
@@ -41,6 +41,7 @@ export function buildCsp(opts: { nonce: string; supabaseUrl: string; isDev: bool
   };
 
   const parts = Object.entries(policy).map(([k, v]) => `${k} ${v.join(" ")}`);
-  if (!opts.isDev) parts.push("upgrade-insecure-requests");
+  // Skipped on http://localhost so `next start` stays usable for local QA.
+  if (!opts.isDev && !opts.isLocalHttp) parts.push("upgrade-insecure-requests");
   return parts.join("; ");
 }

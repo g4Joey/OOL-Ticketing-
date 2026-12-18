@@ -14,7 +14,9 @@ const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NE
  */
 export async function proxy(request: NextRequest) {
   const nonce = generateNonce();
-  const csp = buildCsp({ nonce, supabaseUrl: SUPABASE_URL, isDev: process.env.NODE_ENV === "development" });
+  const { protocol, hostname } = request.nextUrl;
+  const isLocalHttp = protocol === "http:" && (hostname === "localhost" || hostname === "127.0.0.1");
+  const csp = buildCsp({ nonce, supabaseUrl: SUPABASE_URL, isDev: process.env.NODE_ENV === "development", isLocalHttp });
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);

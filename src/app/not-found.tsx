@@ -7,6 +7,7 @@ export default function NotFound() {
   return (
     <PageShell width="narrow">
       <div className="px-4 py-12">
+        <h1 className="sr-only">Page not found</h1>
         <EmptyState
           icon="explore_off"
           title="We couldn't find that page"

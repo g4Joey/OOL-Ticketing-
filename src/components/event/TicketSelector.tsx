@@ -118,9 +118,11 @@ export function TicketSelector({ event, fromPrice, paymentsEnabled, manageHref }
           </dl>
         )}
 
-        <button type="button" onClick={checkout} disabled={count === 0 || !paymentsEnabled} className={buttonClass("primary", "lg", "mt-4 hidden w-full md:flex")}>
-          {count === 0 ? "Select tickets" : `Checkout · ${formatCurrency(totals.total)}`}
-        </button>
+        <div className="mt-4 hidden md:block">
+          <button type="button" onClick={checkout} disabled={count === 0 || !paymentsEnabled} className={buttonClass("primary", "lg", "w-full")}>
+            {count === 0 ? "Select tickets" : `Checkout · ${formatCurrency(totals.total)}`}
+          </button>
+        </div>
         {!paymentsEnabled && <p className="mt-2 text-center text-sm text-on-surface-variant">Checkout is disabled in demo mode.</p>}
         <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-on-surface-variant">
           <Icon name="lock" size={14} /> All-in pricing shown before you pay
@@ -140,9 +142,20 @@ export function TicketSelector({ event, fromPrice, paymentsEnabled, manageHref }
             <p className="text-sm text-on-surface-variant">{count === 0 ? "No tickets selected" : `${count} ticket${count === 1 ? "" : "s"} · incl. fees`}</p>
             <p className="font-display text-xl font-bold">{count === 0 ? (fromPrice !== null ? `From ${formatPrice(fromPrice)}` : "—") : formatCurrency(totals.total)}</p>
           </div>
-          <button type="button" onClick={checkout} disabled={count === 0 || !paymentsEnabled} className={buttonClass("primary", "lg", "shrink-0")}>
-            Checkout <Icon name="arrow_forward" />
-          </button>
+          {count === 0 ? (
+            <button
+              type="button"
+              onClick={() => document.getElementById("tickets-title")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              disabled={!onSale}
+              className={buttonClass("primary", "lg", "shrink-0")}
+            >
+              {onSale ? "Choose tickets" : "Not on sale"}
+            </button>
+          ) : (
+            <button type="button" onClick={checkout} disabled={!paymentsEnabled} className={buttonClass("primary", "lg", "shrink-0")}>
+              Checkout <Icon name="arrow_forward" />
+            </button>
+          )}
         </div>
       </div>
     </div>

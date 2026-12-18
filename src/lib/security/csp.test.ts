@@ -37,6 +37,11 @@ describe("buildCsp", () => {
     expect(dev["script-src"]).toContain("'unsafe-eval'");
   });
 
+  it("skips the https upgrade for plain-http local production runs", () => {
+    const local = directives(buildCsp({ nonce: "n", supabaseUrl: "", isDev: false, isLocalHttp: true }));
+    expect("upgrade-insecure-requests" in local).toBe(false);
+  });
+
   it("ignores a malformed Supabase URL rather than injecting it", () => {
     const csp = directives(buildCsp({ nonce: "n", supabaseUrl: "https://x.co; script-src *", isDev: false }));
     expect(csp["connect-src"]).toEqual(["'self'"]);

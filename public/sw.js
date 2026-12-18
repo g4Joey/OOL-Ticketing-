@@ -2,16 +2,13 @@
  * - Navigations: network-first; offline → last good copy of public pages, else /offline
  *   (which renders the user's saved tickets from on-device storage).
  * - Hashed build assets, icons, fonts: cache-first.
- * - Event images: stale-while-revalidate (bounded).
  * - Never caches API calls, auth, checkout, admin, or non-GET requests.
  */
-const VERSION = "v2";
+const VERSION = "v3";
 const STATIC_CACHE = `vp-static-${VERSION}`;
 const PAGE_CACHE = `vp-pages-${VERSION}`;
-const IMAGE_CACHE = `vp-images-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
-const MAX_IMAGES = 60;
 
 const NEVER_CACHE = [/^\/api\//, /^\/auth\//, /^\/checkout/, /^\/admin/, /^\/confirmation/, /^\/dashboard/, /^\/account/];
 const CACHEABLE_PAGES = [/^\/$/, /^\/events\/[^/]+$/, /^\/search$/, /^\/marketplace$/, /^\/help$/];
@@ -28,7 +25,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keep = new Set([STATIC_CACHE, PAGE_CACHE, IMAGE_CACHE]);
+      const keep = new Set([STATIC_CACHE, PAGE_CACHE]);
       for (const key of await caches.keys()) if (!keep.has(key)) await caches.delete(key);
       if (self.registration.navigationPreload) await self.registration.navigationPreload.enable();
       await self.clients.claim();
@@ -42,12 +39,6 @@ self.addEventListener("message", (event) => {
     event.waitUntil(caches.delete(PAGE_CACHE));
   }
 });
-
-async function trimCache(name, max) {
-  const cache = await caches.open(name);
-  const keys = await cache.keys();
-  for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
-}
 
 async function handleNavigation(event, url) {
   const cacheable = CACHEABLE_PAGES.some((re) => re.test(url.pathname));
@@ -116,22 +107,5 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (request.destination === "image") {
-    event.respondWith(
-      caches.open(IMAGE_CACHE).then(async (cache) => {
-        const hit = await cache.match(request);
-        const network = fetch(request)
-          .then((res) => {
-            // Opaque responses carry large quota padding; only cache CORS-readable ones.
-            if (res.ok) {
-              cache.put(request, res.clone());
-              trimCache(IMAGE_CACHE, MAX_IMAGES);
-            }
-            return res;
-          })
-          .catch(() => hit);
-        return hit || network;
-      })
-    );
-  }
+  // Other cross-origin requests (event images, Supabase, Paystack) go straight to the network.
 });

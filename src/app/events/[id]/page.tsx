@@ -35,7 +35,10 @@ export default async function EventPage({ params }: Props) {
   const start = event.startsAt ? new Date(event.startsAt) : null;
   const canManage = user ? canManageEvent({ role: user.role, userId: user.id }, { organizerId: event.organizerId }) : false;
   const from = lowestPrice(event);
-  const location = [event.venueAddress, event.city].filter(Boolean).join(", ");
+  const location =
+    event.venueAddress && event.venueAddress.toLowerCase().includes(event.city.toLowerCase())
+      ? event.venueAddress
+      : [event.venueAddress, event.city].filter(Boolean).join(", ");
 
   const jsonLd = {
     "@context": "https://schema.org",
