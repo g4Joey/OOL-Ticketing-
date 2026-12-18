@@ -1,103 +1,32 @@
-import React from "react";
+import { Icon } from "./Icon";
 
-interface StepIndicatorProps {
-  currentStep: 1 | 2 | 3;
-}
+const STEPS = ["Tickets", "Details", "Payment", "Done"] as const;
 
-export const StepIndicator: React.FC<StepIndicatorProps> = ({ currentStep }) => {
+/** Progress for the purchase flow; current step is exposed with aria-current. */
+export function StepIndicator({ current }: { current: 1 | 2 | 3 | 4 }) {
   return (
-    <div className="flex items-center justify-between py-2 mb-2 w-full">
-      {/* Step 1: INFO */}
-      <div className="flex flex-col items-center gap-1 w-1/3">
-        <div
-          className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors ${
-            currentStep >= 1
-              ? "bg-primary text-on-primary"
-              : "bg-surface-variant text-on-surface-variant"
-          }`}
-        >
-          {currentStep > 1 ? (
-            <span className="material-symbols-outlined text-[14px]">check</span>
-          ) : (
-            "1"
-          )}
-        </div>
-        <span
-          className={`text-[11px] font-bold tracking-wider ${
-            currentStep >= 1 ? "text-primary" : "text-on-surface-variant opacity-60"
-          }`}
-        >
-          INFO
-        </span>
-      </div>
-
-      {/* Connector 1 */}
-      <div
-        className={`h-[2px] flex-grow mx-2 transition-colors ${
-          currentStep >= 2 ? "bg-primary" : "bg-surface-variant"
-        }`}
-      />
-
-      {/* Step 2: PAY */}
-      <div className="flex flex-col items-center gap-1 w-1/3">
-        <div
-          className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
-            currentStep === 2
-              ? "bg-primary-container text-on-primary-container ring-4 ring-primary-container/20 font-black"
-              : currentStep > 2
-              ? "bg-primary text-on-primary"
-              : "bg-surface-variant text-on-surface-variant opacity-60"
-          }`}
-        >
-          {currentStep > 2 ? (
-            <span className="material-symbols-outlined text-[14px]">check</span>
-          ) : (
-            "2"
-          )}
-        </div>
-        <span
-          className={`text-[11px] font-bold tracking-wider ${
-            currentStep === 2
-              ? "text-on-surface font-extrabold"
-              : currentStep > 2
-              ? "text-primary"
-              : "text-on-surface-variant opacity-60"
-          }`}
-        >
-          PAY
-        </span>
-      </div>
-
-      {/* Connector 2 */}
-      <div
-        className={`h-[2px] flex-grow mx-2 transition-colors ${
-          currentStep >= 3 ? "bg-primary" : "bg-surface-variant"
-        }`}
-      />
-
-      {/* Step 3: DONE */}
-      <div
-        className={`flex flex-col items-center gap-1 w-1/3 transition-opacity ${
-          currentStep === 3 ? "opacity-100" : "opacity-50"
-        }`}
-      >
-        <div
-          className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-            currentStep === 3
-              ? "bg-primary-container text-on-primary-container ring-4 ring-primary-container/20 font-black"
-              : "bg-surface-variant text-on-surface-variant"
-          }`}
-        >
-          {currentStep === 3 ? (
-            <span className="material-symbols-outlined text-[14px]">check</span>
-          ) : (
-            "3"
-          )}
-        </div>
-        <span className="text-[11px] font-bold tracking-wider text-on-surface-variant">
-          DONE
-        </span>
-      </div>
-    </div>
+    <ol className="flex items-center gap-2" aria-label="Checkout progress">
+      {STEPS.map((label, i) => {
+        const n = i + 1;
+        const done = n < current;
+        const active = n === current;
+        return (
+          <li key={label} className="flex flex-1 items-center gap-2" aria-current={active ? "step" : undefined}>
+            <span
+              className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                done ? "bg-primary text-on-primary" : active ? "bg-primary-container text-on-primary-fixed ring-2 ring-primary" : "bg-surface-container-high text-on-surface-variant"
+              }`}
+            >
+              {done ? <Icon name="check" size={16} /> : n}
+            </span>
+            <span className={`text-xs font-semibold ${active ? "text-on-surface" : "text-on-surface-variant"} ${active ? "" : "max-sm:sr-only"}`}>
+              {label}
+              {done && <span className="sr-only"> (completed)</span>}
+            </span>
+            {n < STEPS.length && <span className={`h-0.5 flex-1 rounded-full ${done ? "bg-primary" : "bg-surface-container-high"}`} aria-hidden="true" />}
+          </li>
+        );
+      })}
+    </ol>
   );
-};
+}

@@ -1,269 +1,125 @@
-"use client";
-
-import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { TopAppBar } from "@/components/layout/TopAppBar";
-import { Event, events as defaultEvents, formatCurrency } from "@/lib/mock-data";
-import { fetchAllEvents } from "@/lib/supabase/db";
-import { useResale } from "@/lib/resale-context";
+import { getSessionUser } from "@/lib/supabase/server";
+import { listEvents } from "@/lib/data/events";
+import { countPendingResale, getSalesStats } from "@/lib/data/admin";
+import { canManageEvent, isAdminRole } from "@/lib/domain/roles";
+import { formatCurrency } from "@/lib/domain/money";
+import { isPastEvent } from "@/lib/domain/event-dates";
+import { Icon } from "@/components/ui/Icon";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PublishToggle } from "@/components/admin/PublishToggle";
+import { buttonClass, cardClass } from "@/lib/ui";
 
-export default function AdminDashboardPage() {
-  const [eventsList, setEventsList] = useState<Event[]>(defaultEvents);
-  const [adminEmail] = useState("admin@vibepass.com");
-  const { listings, approveResale, declineResale, getPendingListings } = useResale();
+export default async function AdminOverview() {
+  const user = (await getSessionUser())!;
+  const admin = isAdminRole(user.role);
+  const [events, stats, pendingResale] = await Promise.all([listEvents(), getSalesStats(), admin ? countPendingResale() : Promise.resolve(0)]);
+  const mine = events.filter((e) => canManageEvent({ role: user.role, userId: user.id }, { organizerId: e.organizerId }));
+  const now = new Date();
+  const upcoming = mine.filter((e) => !isPastEvent(e.startsAt ? new Date(e.startsAt) : null, now));
+  const drafts = mine.filter((e) => !e.isPublished);
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const liveEvents = await fetchAllEvents();
-        if (liveEvents && liveEvents.length > 0) {
-          setEventsList(liveEvents);
-        }
-      } catch (err) {
-        console.warn("Using local events list:", err);
-      }
-    }
-    loadData();
-  }, []);
-
-  // Compute stats
-  const totalEvents = eventsList.length;
-  const totalCapacity = eventsList.reduce(
-    (acc, e) => acc + e.tiers.reduce((tAcc, t) => tAcc + (t.available || 0), 0),
-    0
-  );
+  const cards = [
+    { label: "Ticket revenue", value: formatCurrency(stats.revenue), icon: "payments", hint: `${stats.paidOrders} paid orders` },
+    { label: "Tickets sold", value: stats.ticketsSold.toLocaleString(), icon: "confirmation_number", hint: "All time" },
+    { label: "Upcoming events", value: String(upcoming.length), icon: "event_upcoming", hint: `${mine.length} total` },
+    admin
+      ? { label: "Resale to review", value: String(pendingResale), icon: "sync_alt", hint: "Pending approval", href: "/admin/resale" }
+      : { label: "Awaiting approval", value: String(drafts.length), icon: "pending", hint: "Draft events" },
+  ];
 
   return (
-    <div className="bg-background text-on-background min-h-screen flex flex-col pt-16 pb-12 selection:bg-primary-container selection:text-on-primary-container">
-      {/* TopAppBar */}
-      <TopAppBar variant="task" title="Admin Operations Portal" />
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold md:text-3xl">Welcome, {user.fullName.split(" ")[0] || "there"}</h1>
+          <p className="text-on-surface-variant">{admin ? "Platform overview — all events." : "Your events and sales."}</p>
+        </div>
+        <Link href="/admin/events/new" className={buttonClass("primary")}>
+          <Icon name="add" /> Create event
+        </Link>
+      </header>
 
-      <main className="flex-1 flex flex-col p-4 max-w-4xl mx-auto w-full gap-4">
-        {/* Admin Header Card */}
-        <section className="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="bg-primary text-on-primary text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full tracking-wider">
-                SUPER ADMIN
-              </span>
-              <span className="text-xs text-on-surface-variant font-medium">
-                Logged in as <strong className="text-on-surface">{adminEmail}</strong>
-              </span>
+      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((c) => (
+          <li key={c.label} className={`${cardClass} p-4`}>
+            <div className="flex items-center justify-between text-on-surface-variant">
+              <p className="text-sm font-medium">{c.label}</p>
+              <Icon name={c.icon} className="text-primary" />
             </div>
-            <h1 className="font-[family-name:var(--font-montserrat)] text-xl md:text-2xl font-black text-on-surface mt-1.5">
-              Event Management & Operations
-            </h1>
+            <p className="mt-2 font-display text-2xl font-bold tabular-nums">{c.value}</p>
+            {"href" in c && c.href ? (
+              <Link href={c.href} className="text-sm font-semibold text-primary underline-offset-2 hover:underline">
+                Review now
+              </Link>
+            ) : (
+              <p className="text-sm text-on-surface-variant">{c.hint}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <section aria-labelledby="events-title">
+        <h2 id="events-title" className="mb-3 font-display text-lg font-bold">
+          {admin ? "All events" : "Your events"}
+        </h2>
+        {mine.length === 0 ? (
+          <EmptyState icon="event" title="No events yet" action={<Link href="/admin/events/new" className={buttonClass("primary")}>Create your first event</Link>}>
+            Draft an event with ticket tiers. {admin ? "" : "Our team reviews it before it goes live."}
+          </EmptyState>
+        ) : (
+          <div className={`${cardClass} overflow-x-auto`}>
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <caption className="sr-only">Events with sales and status</caption>
+              <thead className="border-b border-outline-variant/60 text-on-surface-variant">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-semibold">Event</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Date</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold">Sold</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold">Revenue</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                  <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-variant/60">
+                {mine.map((e) => {
+                  const capacity = e.tiers.reduce((s, t) => s + t.quantity, 0);
+                  const sold = e.tiers.reduce((s, t) => s + (t.quantity - t.available), 0);
+                  const past = isPastEvent(e.startsAt ? new Date(e.startsAt) : null, now);
+                  return (
+                    <tr key={e.id} className="align-middle">
+                      <th scope="row" className="max-w-64 px-4 py-3 font-semibold">
+                        <Link href={`/events/${e.id}`} className="line-clamp-2 hover:underline">
+                          {e.title}
+                        </Link>
+                      </th>
+                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-variant">{e.date}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {sold}/{capacity}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(stats.byEvent[e.id]?.revenue ?? 0)}</td>
+                      <td className="px-4 py-3">
+                        {admin ? (
+                          <PublishToggle eventId={e.id} published={e.isPublished} />
+                        ) : (
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${e.isPublished ? "bg-primary-container text-on-primary-fixed" : "bg-warning-container text-on-warning-container"}`}>
+                            {past ? "Ended" : e.isPublished ? "Live" : "In review"}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Link href={`/admin/events/${e.id}`} className={buttonClass("ghost", "sm")}>
+                          Manage
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <Link
-              href="/admin/events/new"
-              className="flex-1 sm:flex-none bg-primary text-on-primary font-[family-name:var(--font-montserrat)] text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-on-primary-fixed-variant transition-all active:scale-95 shadow-md flex items-center justify-center gap-1.5"
-            >
-              <span className="material-symbols-outlined text-[18px]">add_circle</span>
-              <span>Create Event</span>
-            </Link>
-
-            <Link
-              href="/admin/logs"
-              className="flex-1 sm:flex-none bg-surface-container text-on-surface font-[family-name:var(--font-montserrat)] text-xs font-bold px-4 py-2.5 rounded-xl border border-outline-variant hover:bg-surface-container-high transition-all active:scale-95 flex items-center justify-center gap-1.5"
-            >
-              <span className="material-symbols-outlined text-[18px]">history</span>
-              <span>Audit Logs</span>
-            </Link>
-          </div>
-        </section>
-
-        {/* Analytics Stats Grid */}
-        <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant shadow-sm">
-            <span className="text-[10px] uppercase font-bold text-on-surface-variant">
-              Active Events (2026)
-            </span>
-            <p className="font-[family-name:var(--font-montserrat)] text-2xl font-black text-primary mt-0.5">
-              {totalEvents}
-            </p>
-          </div>
-
-          <div className="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant shadow-sm">
-            <span className="text-[10px] uppercase font-bold text-on-surface-variant">
-              Gross Volume (GHS)
-            </span>
-            <p className="font-[family-name:var(--font-montserrat)] text-2xl font-black text-on-surface mt-0.5">
-              ₵48,250
-            </p>
-          </div>
-
-          <div className="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant shadow-sm">
-            <span className="text-[10px] uppercase font-bold text-on-surface-variant">
-              Tickets Sold
-            </span>
-            <p className="font-[family-name:var(--font-montserrat)] text-2xl font-black text-tertiary mt-0.5">
-              342 passes
-            </p>
-          </div>
-
-          <div className="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant shadow-sm">
-            <span className="text-[10px] uppercase font-bold text-on-surface-variant">
-              Available Capacity
-            </span>
-            <p className="font-[family-name:var(--font-montserrat)] text-2xl font-black text-on-surface-variant mt-0.5">
-              {totalCapacity.toLocaleString()}
-            </p>
-          </div>
-        </section>
-
-        {/* Events Catalog Table / Cards */}
-        <section className="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant shadow-sm flex flex-col gap-3">
-          <div className="flex justify-between items-center border-b border-outline-variant/40 pb-3">
-            <h2 className="font-[family-name:var(--font-montserrat)] text-base font-bold text-on-surface">
-              Live Event Catalog
-            </h2>
-            <Link
-              href="/admin/events/new"
-              className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
-            >
-              <span>+ Add New Event</span>
-            </Link>
-          </div>
-
-          <div className="flex flex-col divide-y divide-outline-variant/30">
-            {eventsList.map((event) => (
-              <div
-                key={event.id}
-                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-14 h-14 rounded-lg overflow-hidden bg-surface-variant shrink-0 border border-outline-variant/40">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={event.imageUrl}
-                      alt={event.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="bg-secondary text-on-secondary text-[10px] font-bold px-2 py-0.2 rounded capitalize">
-                        {event.category}
-                      </span>
-                      {event.isSellingFast && (
-                        <span className="bg-error/10 text-error text-[10px] font-bold px-1.5 py-0.2 rounded">
-                          Selling Fast
-                        </span>
-                      )}
-                    </div>
-                    <Link
-                      href={`/admin/events/${event.id}`}
-                      className="font-[family-name:var(--font-montserrat)] text-sm font-bold text-on-surface hover:text-primary transition-colors mt-0.5 block"
-                    >
-                      {event.title}
-                    </Link>
-                    <p className="text-xs text-on-surface-variant">
-                      {event.date} • {event.venue}, {event.city}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between sm:justify-end gap-2.5 pl-16 sm:pl-0">
-                  <div className="text-right mr-1">
-                    <span className="text-[10px] uppercase font-bold text-on-surface-variant block">
-                      Tiers ({event.tiers.length})
-                    </span>
-                    <span className="font-[family-name:var(--font-montserrat)] text-xs font-bold text-on-surface">
-                      {event.tiers.map((t) => `${formatCurrency(t.price)} (${t.tierLabel})`).join(" • ")}
-                    </span>
-                  </div>
-
-                  <Link
-                    href={`/admin/events/${event.id}`}
-                    className="p-2 bg-primary-container text-on-primary-container hover:bg-primary-fixed-dim rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">tune</span>
-                    <span>Manage</span>
-                  </Link>
-
-                  <Link
-                    href={`/events/${event.id}`}
-                    target="_blank"
-                    className="p-2 bg-surface-container rounded-lg text-on-surface hover:bg-surface-container-high transition-colors text-xs font-bold flex items-center gap-1"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">open_in_new</span>
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Resale Requests Section */}
-        <section className="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant shadow-sm flex flex-col gap-3">
-          <div className="flex justify-between items-center border-b border-outline-variant/40 pb-3">
-            <h2 className="font-[family-name:var(--font-montserrat)] text-base font-bold text-on-surface flex items-center gap-2">
-              <span className="material-symbols-outlined text-[20px] text-tertiary" style={{ fontVariationSettings: "'FILL' 1" }}>sell</span>
-              Resale Requests
-            </h2>
-            <span className="text-xs font-bold text-on-surface-variant">
-              {getPendingListings().length} pending
-            </span>
-          </div>
-
-          {listings.length === 0 ? (
-            <div className="py-6 text-center">
-              <span className="material-symbols-outlined text-3xl text-on-surface-variant opacity-50 mb-1">storefront</span>
-              <p className="text-xs text-on-surface-variant">No resale requests yet</p>
-            </div>
-          ) : (
-            <div className="flex flex-col divide-y divide-outline-variant/30">
-              {listings.map((listing) => (
-                <div key={listing.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                        listing.status === 'pending' ? 'bg-tertiary-container/30 text-tertiary' :
-                        listing.status === 'approved' ? 'bg-primary-container/30 text-primary' :
-                        listing.status === 'declined' ? 'bg-error-container text-error' :
-                        'bg-surface-container text-on-surface-variant'
-                      }`}>
-                        {listing.status}
-                      </span>
-                      <span className="text-[10px] text-on-surface-variant">
-                        {new Date(listing.listedAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <p className="text-sm font-bold text-on-surface">{listing.eventTitle}</p>
-                    <p className="text-xs text-on-surface-variant">
-                      {listing.tierLabel} • Seller: {listing.sellerName} ({listing.sellerEmail})
-                    </p>
-                    <p className="text-xs font-bold text-primary mt-0.5">
-                      Asking: {formatCurrency(listing.askingPrice)} {listing.originalPrice && `(Original: ${formatCurrency(listing.originalPrice)})`}
-                    </p>
-                  </div>
-
-                  {listing.status === 'pending' && (
-                    <div className="flex items-center gap-2 pl-0 sm:pl-4">
-                      <button
-                        onClick={() => approveResale(listing.id, 'Approved by admin')}
-                        className="px-3 py-1.5 bg-primary text-on-primary rounded-lg text-xs font-bold hover:bg-on-primary-fixed-variant transition-colors active:scale-95 flex items-center gap-1"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">check</span>
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => declineResale(listing.id, 'Declined by admin')}
-                        className="px-3 py-1.5 bg-error-container text-error rounded-lg text-xs font-bold hover:bg-error/10 transition-colors active:scale-95 flex items-center gap-1"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">close</span>
-                        Decline
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </main>
+        )}
+      </section>
     </div>
   );
 }

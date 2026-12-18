@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { Icon } from "./Icon";
 
 interface CategoryChipProps {
   label: string;
@@ -9,29 +9,21 @@ interface CategoryChipProps {
   onClick?: () => void;
 }
 
-export const CategoryChip: React.FC<CategoryChipProps> = ({
-  label,
-  icon,
-  isActive = false,
-  onClick,
-}) => {
+/** Filter chip: a toggle button that exposes its state via aria-pressed. */
+export function CategoryChip({ label, icon, isActive = false, onClick }: CategoryChipProps) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`snap-start whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-sm ${
+      aria-pressed={isActive}
+      className={`flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-semibold transition active:scale-95 ${
         isActive
-          ? "bg-primary text-on-primary shadow-md"
-          : "bg-surface-container border border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+          ? "bg-(image:--gradient-brand) text-on-primary shadow-(--shadow-card)"
+          : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary"
       }`}
     >
-      <span
-        className="material-symbols-outlined text-[16px]"
-        style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
-      >
-        {icon}
-      </span>
-      <span>{label}</span>
+      <Icon name={icon} filled={isActive} size={18} />
+      {label}
     </button>
   );
-};
+}
