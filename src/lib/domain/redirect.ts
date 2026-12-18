@@ -8,7 +8,6 @@ export function safeRedirectPath(input: string | null | undefined, fallback = "/
   if (!input.startsWith("/")) return fallback;
   if (input.startsWith("//") || input.startsWith("/\\")) return fallback;
   // Control characters / whitespace (browsers strip tabs+newlines => "//").
-  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f\s\\]/.test(input)) return fallback;
 
   let decoded = input;

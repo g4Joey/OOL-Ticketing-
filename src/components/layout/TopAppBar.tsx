@@ -1,249 +1,234 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
+import { Icon } from "@/components/ui/Icon";
+import { useToast } from "@/components/ui/Toast";
 
 interface TopAppBarProps {
   variant?: "shell" | "task";
   title?: string;
-  onBack?: () => void;
-  showShare?: boolean;
+  /** Where "back" goes when there is no history (deep link / PWA cold start). */
+  backHref?: string;
+  shareTitle?: string;
 }
 
-export const TopAppBar: React.FC<TopAppBarProps> = ({
-  variant = "shell",
-  title = "VibePass",
-  onBack,
-  showShare = false,
-}) => {
+const NAV = [
+  { href: "/", label: "Explore", match: (p: string) => p === "/" || p.startsWith("/events") },
+  { href: "/search", label: "Search", match: (p: string) => p.startsWith("/search") },
+  { href: "/marketplace", label: "Resale", match: (p: string) => p.startsWith("/marketplace") },
+];
+
+const ROLE_LABEL = { super_admin: "Super admin", admin: "Admin", organizer: "Organizer", attendee: "Member" } as const;
+
+export function TopAppBar({ variant = "shell", title = "VibePass", backHref = "/", shareTitle }: TopAppBarProps) {
   const router = useRouter();
-  const { user, isAuthenticated, isAdmin, logout } = useAuth();
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  const toast = useToast();
+  const { user, isAuthenticated, isStaff, signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setIsMenuOpen(false);
+    if (!open) return;
+    const onDown = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        trigger.current?.focus();
       }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
-  const handleBack = () => {
-    if (onBack) {
-      onBack();
-    } else {
-      router.back();
-    }
+  const goBack = () => {
+    if (window.history.length > 1 && document.referrer.startsWith(window.location.origin)) router.back();
+    else router.push(backHref);
   };
 
-  const handleShare = async () => {
-    if (typeof window !== "undefined" && navigator.share) {
+  const share = async () => {
+    const url = window.location.href;
+    if (navigator.share) {
       try {
-        await navigator.share({
-          title: title || "VibePass Event",
-          url: window.location.href,
-        });
+        await navigator.share({ title: shareTitle ?? title, url });
       } catch {
-        // cancelled
+        /* user cancelled */
       }
-    } else if (typeof window !== "undefined") {
-      navigator.clipboard.writeText(window.location.href);
-      alert("Link copied to clipboard!");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.show("Link copied", "success");
+    } catch {
+      toast.show("Couldn't copy the link", "error");
     }
   };
 
-  const getRoleBadge = () => {
-    if (!user) return null;
-    if (user.role === "super_admin") return "Super Admin";
-    if (user.role === "admin") return "Admin";
-    if (user.role === "organizer") return "Organizer";
-    return `${user.status} Status`;
+  const handleSignOut = async () => {
+    setOpen(false);
+    await signOut();
+    toast.show("Signed out", "info");
+    router.push("/");
+    router.refresh();
   };
 
-  const isUserLoggedIn = mounted && isAuthenticated;
+  const itemCls = "flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-on-surface hover:bg-surface-container";
 
-  /** Shared dropdown content for both shell and task variants */
-  const renderDropdownMenu = () => (
-    <div className="absolute right-0 top-12 w-64 bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-      {isUserLoggedIn && user ? (
-        <div className="p-2.5 border-b border-outline-variant/40 mb-1">
-          <div className="font-bold text-xs text-on-surface truncate">{user.fullName}</div>
-          <div className="text-[11px] text-on-surface-variant truncate">{user.email}</div>
-          <span className="inline-block mt-1 bg-tertiary-container text-on-tertiary-container text-[9px] font-black uppercase px-2 py-0.5 rounded-full">
-            {getRoleBadge()}
+  const accountMenu = (
+    <div className="relative" ref={wrap}>
+      <button
+        ref={trigger}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={menuId}
+        aria-label={isAuthenticated ? `Account menu for ${user?.fullName || user?.email}` : "Account menu"}
+        className="grid size-11 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container"
+      >
+        {isAuthenticated && user ? (
+          <span className="grid size-8 place-items-center rounded-full bg-(image:--gradient-brand) font-display text-sm font-bold text-on-primary">
+            {(user.fullName || user.email).charAt(0).toUpperCase()}
           </span>
-        </div>
-      ) : (
-        <div className="p-2.5 border-b border-outline-variant/40 mb-1 text-xs text-on-surface-variant font-medium">
-          Welcome to VibePass
+        ) : (
+          <Icon name="account_circle" size={26} />
+        )}
+      </button>
+
+      {open && (
+        <div
+          id={menuId}
+          className="absolute right-0 top-13 w-72 rounded-3xl border border-outline-variant/70 bg-surface-container-lowest p-2 shadow-(--shadow-lift) animate-scale-in origin-top-right"
+        >
+          {isAuthenticated && user ? (
+            <>
+              <div className="border-b border-outline-variant/50 px-3 pb-3 pt-2">
+                <p className="truncate font-semibold text-on-surface">{user.fullName || "Your account"}</p>
+                <p className="truncate text-sm text-on-surface-variant">{user.email}</p>
+                <span className="mt-2 inline-block rounded-full bg-secondary-container px-2.5 py-0.5 text-xs font-semibold text-on-secondary-container">
+                  {ROLE_LABEL[user.role]}
+                </span>
+              </div>
+              <nav className="flex flex-col gap-0.5 pt-2" aria-label="Account">
+                <Link href="/tickets" className={itemCls} onClick={() => setOpen(false)}>
+                  <Icon name="confirmation_number" className="text-primary" /> My tickets
+                </Link>
+                <Link href="/dashboard" className={itemCls} onClick={() => setOpen(false)}>
+                  <Icon name="person" className="text-primary" /> Profile & orders
+                </Link>
+                {isStaff && (
+                  <Link href="/admin" className={itemCls} onClick={() => setOpen(false)}>
+                    <Icon name="admin_panel_settings" className="text-primary" /> Organizer portal
+                  </Link>
+                )}
+                <Link href="/help" className={itemCls} onClick={() => setOpen(false)}>
+                  <Icon name="help" className="text-primary" /> Help & FAQ
+                </Link>
+                <button type="button" onClick={handleSignOut} className={`${itemCls} text-error hover:bg-error/8`}>
+                  <Icon name="logout" /> Sign out
+                </button>
+              </nav>
+            </>
+          ) : (
+            <div className="flex flex-col gap-2 p-2">
+              <p className="px-1 pb-1 text-sm text-on-surface-variant">Sign in to buy tickets and keep them on this device.</p>
+              <Link
+                href={`/auth/login?redirect=${encodeURIComponent(pathname)}`}
+                onClick={() => setOpen(false)}
+                className="flex min-h-11 items-center justify-center rounded-full bg-(image:--gradient-brand) font-semibold text-on-primary"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/auth/signup"
+                onClick={() => setOpen(false)}
+                className="flex min-h-11 items-center justify-center rounded-full border border-outline-variant font-semibold text-on-surface hover:border-primary"
+              >
+                Create free account
+              </Link>
+              <Link href="/help" onClick={() => setOpen(false)} className={itemCls}>
+                <Icon name="help" className="text-primary" /> Help & FAQ
+              </Link>
+            </div>
+          )}
         </div>
       )}
-
-      <div className="flex flex-col gap-1 text-xs">
-        {isUserLoggedIn ? (
-          <>
-            <Link
-              href="/dashboard"
-              onClick={() => setIsMenuOpen(false)}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-surface-container text-on-surface font-semibold"
-            >
-              <span className="material-symbols-outlined text-[18px] text-primary">person</span>
-              <span>My Profile</span>
-            </Link>
-            <Link
-              href="/tickets"
-              onClick={() => setIsMenuOpen(false)}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-surface-container text-on-surface font-semibold"
-            >
-              <span className="material-symbols-outlined text-[18px] text-primary">confirmation_number</span>
-              <span>My Tickets & Wallet</span>
-            </Link>
-            {/* Only show Admin Portal for admin/organizer/super_admin roles */}
-            {isAdmin && (
-              <Link
-                href="/admin"
-                onClick={() => setIsMenuOpen(false)}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-surface-container text-on-surface font-semibold"
-              >
-                <span className="material-symbols-outlined text-[18px] text-primary">admin_panel_settings</span>
-                <span>Admin Operations Portal</span>
-              </Link>
-            )}
-            <div className="border-t border-outline-variant/30 my-1" />
-            <button
-              onClick={() => {
-                logout();
-                setIsMenuOpen(false);
-                router.push("/");
-              }}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-error/10 text-error font-semibold text-left w-full cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[18px]">logout</span>
-              <span>Sign Out</span>
-            </button>
-          </>
-        ) : (
-          <>
-            <Link
-              href="/auth/login"
-              onClick={() => setIsMenuOpen(false)}
-              className="flex items-center gap-2 p-2 rounded-xl bg-primary text-on-primary font-bold text-center justify-center shadow-sm"
-            >
-              <span>Sign In</span>
-            </Link>
-            <Link
-              href="/auth/signup"
-              onClick={() => setIsMenuOpen(false)}
-              className="flex items-center gap-2 p-2 rounded-xl border border-outline-variant hover:bg-surface-container text-on-surface font-bold text-center justify-center"
-            >
-              <span>Create Free Account</span>
-            </Link>
-          </>
-        )}
-      </div>
     </div>
   );
 
+  const barCls =
+    "no-print glass fixed inset-x-0 top-0 z-50 border-b border-outline-variant/60 pt-safe pl-safe pr-safe";
+
   if (variant === "task") {
     return (
-      <header className="fixed top-0 left-0 right-0 z-50 flex justify-between items-center px-4 h-16 bg-surface/95 backdrop-blur-md border-b border-outline-variant max-w-[480px] md:max-w-4xl mx-auto transition-colors">
-        <button
-          onClick={handleBack}
-          aria-label="Go back"
-          className="text-on-surface-variant hover:bg-surface-container rounded-full p-2 -ml-2 transition-colors active:scale-95 flex items-center justify-center cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[24px]">arrow_back</span>
-        </button>
-
-        <h1 className="font-[family-name:var(--font-montserrat)] text-lg font-bold text-primary truncate max-w-[240px] text-center">
-          {title}
-        </h1>
-
-        <div className="w-10 flex justify-end relative" ref={menuRef}>
-          {showShare ? (
+      <header className={barCls}>
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-2 px-2 md:px-4">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Go back"
+            className="grid size-11 place-items-center rounded-full text-on-surface hover:bg-surface-container"
+          >
+            <Icon name="arrow_back" size={24} />
+          </button>
+          <h1 className="min-w-0 flex-1 truncate text-center font-display text-base font-bold text-on-surface">{title}</h1>
+          {shareTitle ? (
             <button
-              onClick={handleShare}
-              aria-label="Share Event"
-              className="text-on-surface-variant hover:bg-surface-container rounded-full p-2 -mr-2 transition-colors active:scale-95 flex items-center justify-center cursor-pointer"
+              type="button"
+              onClick={share}
+              aria-label="Share"
+              className="grid size-11 place-items-center rounded-full text-on-surface hover:bg-surface-container"
             >
-              <span className="material-symbols-outlined text-[22px]">share</span>
+              <Icon name="ios_share" size={22} />
             </button>
           ) : (
-            <button
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="text-on-surface-variant hover:bg-surface-container rounded-full p-2 -mr-2 transition-colors active:scale-95 flex items-center justify-center cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[24px]">account_circle</span>
-            </button>
+            accountMenu
           )}
-
-          {isMenuOpen && !showShare && renderDropdownMenu()}
         </div>
       </header>
     );
   }
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 flex justify-between items-center px-4 md:px-6 h-16 bg-surface border-b border-outline-variant max-w-[1200px] mx-auto transition-colors">
-      <Link
-        href="/"
-        className="font-[family-name:var(--font-montserrat)] text-xl md:text-2xl font-bold text-primary tracking-tight"
-      >
-        VibePass
-      </Link>
+    <header className={barCls}>
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 md:px-6">
+        <Link href="/" className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-primary" aria-label="VibePass home">
+          <span className="grid size-8 place-items-center rounded-xl bg-(image:--gradient-brand) text-on-primary" aria-hidden="true">
+            <Icon name="confirmation_number" size={18} filled />
+          </span>
+          VibePass
+        </Link>
 
-      {/* Desktop Navigation Links */}
-      <nav className="hidden md:flex items-center gap-1">
-        <Link href="/" className="px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
-          Explore
-        </Link>
-        <Link href="/search" className="px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
-          Search
-        </Link>
-        <Link href="/marketplace" className="px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
-          Marketplace
-        </Link>
-        {isUserLoggedIn && (
-          <>
-            <Link href="/tickets" className="px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
-              Tickets
-            </Link>
-            <Link href="/dashboard" className="px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
-              Profile
-            </Link>
-          </>
-        )}
-      </nav>
-
-      <div className="relative" ref={menuRef}>
-        <button
-          onClick={() => setIsMenuOpen(!isMenuOpen)}
-          className="text-on-surface-variant hover:bg-surface-container rounded-full p-2 -mr-2 transition-colors active:scale-95 flex items-center justify-center cursor-pointer"
-          aria-label="User Account"
-        >
-          {isUserLoggedIn && user?.avatarUrl ? (
-            <div className="w-7 h-7 rounded-full overflow-hidden border border-primary">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={user.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-            </div>
-          ) : (
-            <span className="material-symbols-outlined text-[26px]">account_circle</span>
+        <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
+          {[...NAV, ...(isAuthenticated ? [{ href: "/tickets", label: "My tickets", match: (p: string) => p.startsWith("/tickets") }] : [])].map(
+            (item) => {
+              const active = item.match(pathname);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    active ? "bg-primary/10 text-primary" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            }
           )}
-        </button>
+        </nav>
 
-        {isMenuOpen && renderDropdownMenu()}
+        {accountMenu}
       </div>
     </header>
   );
-};
+}

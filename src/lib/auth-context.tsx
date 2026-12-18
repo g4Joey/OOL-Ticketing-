@@ -5,6 +5,7 @@ import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { isAdminRole, isStaffRole, isSuperAdminRole } from "@/lib/domain/roles";
 import { mapProfileRow, PROFILE_SELECT, type ProfileRow } from "@/lib/data/profile";
 import type { AuthUser } from "@/lib/types";
+import { clearOfflineData } from "@/lib/offline-tickets";
 
 type Result = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -73,7 +74,10 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
       setLoading(false);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || !session) setUser(null);
+      if (event === "SIGNED_OUT" || !session) {
+        setUser(null);
+        if (event === "SIGNED_OUT") clearOfflineData();
+      }
       else if (event === "SIGNED_IN" || event === "USER_UPDATED") void loadProfile(session.user.id, session.user.email ?? "");
     });
     return () => {
@@ -122,6 +126,7 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
 
   const signOut = useCallback(async () => {
     setUser(null);
+    clearOfflineData();
     if (supabase) await supabase.auth.signOut();
   }, [supabase]);
 

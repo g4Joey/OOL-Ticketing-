@@ -1,39 +1,39 @@
 @import "tailwindcss";
 
-/* ─── Design System Tokens (from Stitch) ─────────────────────────────── */
+/* ─── Design tokens ──────────────────────────────────────────────────────────
+   Material 3 palette (teal brand). Contrast notes (WCAG 2.2):
+   - on-primary (#fff) on primary (#006b57): 6.3:1  ✓ AA text
+   - on-primary-fixed (#002019) on primary-container (#00ffd1): 13:1 ✓
+   - NEVER put white text on primary-container/neon: 1.3:1 ✗
+   Gradients interpolate in OKLCH so midpoints don't go grey/muddy, and every
+   stop of a text-bearing gradient keeps ≥4.5:1 against its text colour. */
 @theme inline {
-  /* Fonts */
-  --font-inter: "Inter", sans-serif;
-  --font-montserrat: "Montserrat", sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
-  /* Colors — Material Design 3 Semantic Palette */
   --color-primary: #006b57;
   --color-primary-container: #00ffd1;
   --color-primary-fixed: #15ffd1;
   --color-primary-fixed-dim: #00e0b7;
   --color-on-primary: #ffffff;
-  --color-on-primary-container: #00725c;
+  --color-on-primary-container: #00513f;
   --color-on-primary-fixed: #002019;
   --color-on-primary-fixed-variant: #005141;
   --color-inverse-primary: #00e0b7;
 
   --color-secondary: #3b6751;
   --color-secondary-container: #bbeacf;
-  --color-secondary-fixed: #bdedd2;
-  --color-secondary-fixed-dim: #a2d1b7;
   --color-on-secondary: #ffffff;
-  --color-on-secondary-container: #406b56;
-  --color-on-secondary-fixed: #002113;
-  --color-on-secondary-fixed-variant: #234f3b;
+  --color-on-secondary-container: #1f4a36;
 
   --color-tertiary: #006e2f;
   --color-tertiary-container: #6afe8f;
-  --color-tertiary-fixed: #6bff8f;
-  --color-tertiary-fixed-dim: #4ae176;
   --color-on-tertiary: #ffffff;
-  --color-on-tertiary-container: #007432;
-  --color-on-tertiary-fixed: #002109;
-  --color-on-tertiary-fixed-variant: #005321;
+  --color-on-tertiary-container: #00531f;
+
+  --color-warning: #8a5300;
+  --color-warning-container: #ffddb3;
+  --color-on-warning-container: #2c1600;
 
   --color-error: #ba1a1a;
   --color-error-container: #ffdad6;
@@ -42,14 +42,11 @@
 
   --color-surface: #f7f9fb;
   --color-surface-dim: #d8dadc;
-  --color-surface-bright: #f7f9fb;
   --color-surface-container: #eceef0;
   --color-surface-container-low: #f2f4f6;
   --color-surface-container-high: #e6e8ea;
   --color-surface-container-highest: #e0e3e5;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-variant: #e0e3e5;
-  --color-surface-tint: #006b57;
   --color-on-surface: #191c1e;
   --color-on-surface-variant: #3a4a44;
   --color-inverse-surface: #2d3133;
@@ -60,85 +57,143 @@
   --color-outline: #6a7b74;
   --color-outline-variant: #b9cbc3;
 
-  /* Spacing */
-  --spacing-stack-gap: 0.75rem;
-  --spacing-section-padding: 1.5rem;
-  --spacing-container-margin: 1rem;
-  --spacing-component-padding-x: 1rem;
-  --spacing-component-padding-y: 0.75rem;
+  /* Brand gradients — use via bg-(image:--gradient-brand) */
+  --gradient-brand: linear-gradient(135deg in oklch, #00382e 0%, #006b57 55%, #00806a 100%);
+  --gradient-accent: linear-gradient(120deg in oklch, #00e0b7 0%, #6afe8f 100%);
+  --gradient-scrim: linear-gradient(to top, rgb(0 24 19 / 0.92) 0%, rgb(0 24 19 / 0.6) 45%, rgb(0 24 19 / 0.1) 80%, transparent 100%);
+  --gradient-glow: radial-gradient(120% 80% at 0% 0%, rgb(0 255 209 / 0.18), transparent 60%),
+    radial-gradient(100% 70% at 100% 0%, rgb(106 254 143 / 0.14), transparent 55%);
+
+  --shadow-card: 0 1px 2px rgb(16 24 20 / 0.06), 0 4px 16px rgb(16 24 20 / 0.06);
+  --shadow-lift: 0 2px 4px rgb(16 24 20 / 0.06), 0 12px 32px rgb(16 24 20 / 0.12);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ─── Base ────────────────────────────────────────────────────────────── */
-html, body {
+/* ─── Base ──────────────────────────────────────────────────────────────── */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  scroll-padding-top: calc(4rem + env(safe-area-inset-top));
+  color-scheme: light;
+}
+html,
+body {
   min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+body {
+  overscroll-behavior-y: none;
+}
 
-/* ─── Scrollbar Hiding ────────────────────────────────────────────────── */
+/* Visible keyboard focus everywhere (WCAG 2.4.7 / 2.4.11). */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Safe areas for the iOS standalone PWA (viewport-fit=cover). */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pl-safe {
+  padding-left: env(safe-area-inset-left);
+}
+.pr-safe {
+  padding-right: env(safe-area-inset-right);
+}
+.page-top {
+  padding-top: calc(4rem + env(safe-area-inset-top));
+}
+.page-bottom {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px) {
+  .page-bottom {
+    padding-bottom: 2.5rem;
+  }
+}
+
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .hide-scrollbar {
-  -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-/* ─── Ticket Tear-off Effects ─────────────────────────────────────────── */
-.ticket-tear {
+/* ─── Ticket stub perforation ───────────────────────────────────────────── */
+.perforation {
   position: relative;
+  border-top: 2px dashed var(--color-outline-variant);
 }
-.ticket-tear::before,
-.ticket-tear::after {
+.perforation::before,
+.perforation::after {
   content: "";
   position: absolute;
-  top: -6px;
-  width: 12px;
-  height: 12px;
-  background-color: var(--color-background);
-  border-radius: 50%;
+  top: -11px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--perforation-bg, var(--color-background));
 }
-.ticket-tear::before {
-  left: -6px;
+.perforation::before {
+  left: -10px;
 }
-.ticket-tear::after {
-  right: -6px;
-}
-.ticket-border {
-  border-top: 1px dashed var(--color-outline-variant);
-}
-.ticket-dash {
-  border-bottom: 2px dashed #e2e8f0;
+.perforation::after {
+  right: -10px;
 }
 
-/* ─── Glassmorphism ───────────────────────────────────────────────────── */
 .glass {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgb(255 255 255 / 0.82);
+  backdrop-filter: saturate(1.6) blur(16px);
+  -webkit-backdrop-filter: saturate(1.6) blur(16px);
 }
 
-/* ─── Payment Radio Custom ────────────────────────────────────────────── */
-.radio-custom:checked + div {
-  border-color: var(--color-primary-container);
-  background-color: var(--color-surface-container-low);
-}
-.radio-custom:checked + div .check-icon {
-  opacity: 1;
-}
-
-/* ─── Material Symbols Defaults ───────────────────────────────────────── */
+/* ─── Icons (Material Symbols, decorative unless labelled) ──────────────── */
 .material-symbols-outlined {
   font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  line-height: 1;
+  user-select: none;
 }
 .material-symbols-outlined.fill {
   font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24;
 }
 
-/* ─── Confetti Animation (Screen 6) ───────────────────────────────────── */
+/* ─── Motion ────────────────────────────────────────────────────────────── */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
 @keyframes confetti-fall {
   0% {
-    transform: translateY(-100vh) rotate(0deg);
+    transform: translateY(-10vh) rotate(0deg);
     opacity: 1;
   }
   100% {
@@ -146,10 +201,44 @@ html, body {
     opacity: 0;
   }
 }
+.animate-fade-up {
+  animation: fade-up 0.35s var(--ease-out-soft) both;
+}
+.animate-scale-in {
+  animation: scale-in 0.2s var(--ease-out-soft) both;
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-surface-container-low) 50%, var(--color-surface-container) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
 .confetti-piece {
   position: fixed;
   top: -10px;
   animation: confetti-fall 3s ease-in-out forwards;
   pointer-events: none;
   z-index: 100;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .confetti-piece {
+    display: none;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
 }

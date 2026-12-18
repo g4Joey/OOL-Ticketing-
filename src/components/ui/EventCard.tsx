@@ -1,93 +1,78 @@
-import React from "react";
 import Link from "next/link";
-import { Event, eventDateBadges, formatPrice } from "@/lib/mock-data";
+import type { EventItem } from "@/lib/types";
+import { dateBadge } from "@/lib/domain/event-dates";
+import { lowestPrice } from "@/lib/domain/search";
+import { formatPrice } from "@/lib/domain/money";
+import { categoryLabel } from "@/lib/categories";
+import { Icon } from "./Icon";
+import { FavoriteButton } from "./FavoriteButton";
 
-interface EventCardProps {
-  event: Event;
-}
-
-export const EventCard: React.FC<EventCardProps> = ({ event }) => {
-  const lowestPrice = Math.min(...event.tiers.map((t) => t.price));
-  const dateBadge = eventDateBadges[event.id] || { month: "OCT", day: "24" };
+export function EventCard({ event, priority = false }: { event: EventItem; priority?: boolean }) {
+  const from = lowestPrice(event);
+  const badge = dateBadge(event.startsAt ? new Date(event.startsAt) : null);
+  const soldOut = event.tiers.length > 0 && event.tiers.every((t) => t.available <= 0);
 
   return (
-    <div className="bg-surface-container-lowest rounded-lg border border-outline-variant overflow-hidden flex flex-col shadow-sm transition-all hover:shadow-md active:scale-[0.98] group">
-      {/* Image & Badges */}
-      <Link href={`/events/${event.id}`} className="relative h-32 md:h-44 bg-surface-dim block overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={event.imageUrl}
-          alt={event.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-        />
-
-        {/* Date Badge */}
-        <div className="absolute top-2 left-2 bg-surface/90 backdrop-blur-md px-2 py-1 rounded font-bold text-on-surface shadow-sm flex flex-col items-center leading-none text-center">
-          <span className="text-error text-[10px] font-extrabold tracking-wider uppercase">{dateBadge.month}</span>
-          <span className="text-[13px] font-black">{dateBadge.day}</span>
+    <article className="group relative flex flex-col overflow-hidden rounded-3xl border border-outline-variant/70 bg-surface-container-lowest shadow-(--shadow-card) transition hover:-translate-y-0.5 hover:shadow-(--shadow-lift)">
+      <div className="relative aspect-[4/3] overflow-hidden bg-surface-container">
+        {event.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={event.imageUrl}
+            alt=""
+            loading={priority ? "eager" : "lazy"}
+            decoding="async"
+            className="size-full object-cover transition duration-500 group-hover:scale-105"
+          />
+        )}
+        <div className="absolute inset-0 bg-(image:--gradient-scrim) opacity-60" aria-hidden="true" />
+        <div className="absolute left-3 top-3 flex flex-col items-center rounded-2xl bg-surface-container-lowest/95 px-2.5 py-1.5 leading-none shadow-(--shadow-card)">
+          <span className="text-[0.7rem] font-bold tracking-wider text-error">{badge.month}</span>
+          <span className="font-display text-lg font-bold text-on-surface">{badge.day}</span>
         </div>
-
-        {/* Category Badge */}
-        <div className="absolute top-2 right-2 bg-secondary text-on-secondary px-2 py-0.5 rounded text-[11px] font-medium uppercase tracking-wider shadow-sm capitalize">
-          {event.category}
-        </div>
-
-        {/* Selling Fast Badge */}
-        {event.isSellingFast && (
-          <div className="absolute bottom-2 left-2 bg-error text-on-error px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center gap-1">
-            <span className="material-symbols-outlined text-[12px]">local_fire_department</span>
-            <span>Selling Fast</span>
-          </div>
-        )}
-
-        {/* External Partner Badge */}
-        {event.isExternalListing && (
-          <div className="absolute bottom-2 right-2 bg-tertiary text-on-tertiary px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center gap-1">
-            <span className="material-symbols-outlined text-[12px]">handshake</span>
-            <span>Partner</span>
-          </div>
-        )}
-      </Link>
-
-      {/* Content */}
-      <div className="p-3 flex flex-col flex-grow">
-        <Link href={`/events/${event.id}`}>
-          <h4 className="text-sm font-bold text-on-surface mb-1 line-clamp-2 group-hover:text-primary transition-colors">
-            {event.title}
-          </h4>
-        </Link>
-        <p className="text-[11px] text-on-surface-variant flex items-center gap-1 mb-1">
-          <span className="material-symbols-outlined text-[12px] text-primary">location_on</span>
-          <span className="truncate">{event.venue}</span>
-        </p>
-        {event.isExternalListing && event.organizerName && (
-          <p className="text-[10px] text-tertiary font-bold flex items-center gap-1 mb-2">
-            <span className="material-symbols-outlined text-[11px]" style={{ fontVariationSettings: "'FILL' 1" }}>apartment</span>
-            <span className="truncate">by {event.organizerName}</span>
-          </p>
-        )}
-        {!event.isExternalListing && <div className="mb-2" />}
-
-        {/* Ticket Tear Border */}
-        <div className="mt-auto pt-2 ticket-border ticket-tear" />
-
-        {/* Footer Pricing & CTA */}
-        <div className="pt-2 flex justify-between items-center mt-auto">
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-semibold text-on-surface-variant">From</span>
-            <span className="font-[family-name:var(--font-montserrat)] text-lg text-primary font-bold tracking-tight">
-              {formatPrice(lowestPrice, "GHS")}
+        <FavoriteButton eventId={event.id} title={event.title} className="absolute right-3 top-3 z-10" />
+        <div className="absolute bottom-3 left-3 flex flex-wrap gap-1.5">
+          {soldOut ? (
+            <span className="rounded-full bg-inverse-surface px-2.5 py-1 text-xs font-semibold text-inverse-on-surface">Sold out</span>
+          ) : event.isSellingFast ? (
+            <span className="flex items-center gap-1 rounded-full bg-error px-2.5 py-1 text-xs font-semibold text-on-error">
+              <Icon name="local_fire_department" size={14} filled /> Selling fast
             </span>
-          </div>
-
-          <Link
-            href={`/events/${event.id}`}
-            className="bg-primary-container text-on-primary-container hover:bg-primary-fixed-dim px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors shadow-sm active:scale-95 text-center inline-block"
-          >
-            Get
-          </Link>
+          ) : null}
+          {!event.isPublished && (
+            <span className="rounded-full bg-warning-container px-2.5 py-1 text-xs font-semibold text-on-warning-container">Draft</span>
+          )}
         </div>
       </div>
-    </div>
+
+      <div className="flex flex-1 flex-col gap-1 p-4">
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">{categoryLabel(event.category)}</p>
+        <h3 className="line-clamp-2 font-display text-base font-bold leading-snug text-on-surface">
+          {/* Stretched link: the whole card is one target, with a single accessible name. */}
+          <Link href={`/events/${event.id}`} className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none">
+            {event.title}
+          </Link>
+        </h3>
+        <p className="flex items-center gap-1 truncate text-sm text-on-surface-variant">
+          <Icon name="location_on" size={16} /> <span className="truncate">{event.venue || event.city}</span>
+        </p>
+        <div className="mt-auto flex items-end justify-between pt-3">
+          <p className="text-sm text-on-surface-variant">
+            {from === null ? (
+              "Tickets soon"
+            ) : (
+              <>
+                From <span className="font-display text-lg font-bold text-on-surface">{formatPrice(from)}</span>
+              </>
+            )}
+          </p>
+          <span className="grid size-9 place-items-center rounded-full bg-primary-container text-on-primary-fixed transition group-hover:translate-x-0.5" aria-hidden="true">
+            <Icon name="arrow_forward" size={18} />
+          </span>
+        </div>
+      </div>
+      {/* Stretched-link focus ring */}
+      <span className="pointer-events-none absolute inset-0 rounded-3xl ring-primary group-has-[a:focus-visible]:ring-3" aria-hidden="true" />
+    </article>
   );
-};
+}
